@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>AI Electrical Multimeter Trainer</title>
+
+<style>
+
+body{
+font-family:Arial;
+background:#f4f6f9;
+margin:30px;
+}
+
+h1{
+color:#0b5394;
+}
+
+.container{
+background:white;
+padding:20px;
+border-radius:10px;
+box-shadow:0 0 10px #ccc;
+}
+
+select,input{
+padding:8px;
+margin:8px;
+width:250px;
+}
+
+button{
+padding:10px 15px;
+background:#0b5394;
+color:white;
+border:none;
+border-radius:5px;
+cursor:pointer;
+}
+
+button:hover{
+background:#073763;
+}
+
+.result{
+font-size:18px;
+margin-top:15px;
+font-weight:bold;
+}
+
+.good{color:green;}
+.bad{color:red;}
+
+img{
+margin-top:10px;
+border:1px solid #ddd;
+padding:10px;
+background:white;
+}
+
+</style>
+</head>
+
+<body>
+
+<h1>AI Electrical Component Working Condition Checker</h1>
+
+<div class="container">
+
+<label>Select Device</label><br>
+
+<select id="deviceSelect" onchange="loadDevice()">
+<option value="">--Select--</option>
+<option value="diode">Diode</option>
+<option value="bjt">BJT</option>
+<option value="mosfet">MOSFET</option>
+<option value="igbt">IGBT</option>
+<option value="scr">SCR</option>
+<option value="triac">TRIAC</option>
+<option value="opamp">Op-Amp</option>
+</select>
+
+<hr>
+
+<div id="pinDiv"></div>
+<div id="procedureDiv"></div>
+<div id="measureDiv"></div>
+
+</div>
+
+<script>
+
+/* DEVICE DATABASE */
+
+const devices={
+
+diode:{
+img:"images/diode.png",
+pins:["Anode","Cathode"],
+steps:[
+"Set multimeter to diode mode.",
+"Connect red probe to anode.",
+"Connect black probe to cathode.",
+"Forward voltage should be 0.6V to 0.7V.",
+"Reverse direction should show OL."
+],
+inputs:[
+{id:"vf",label:"Forward Voltage (V)"},
+{id:"vr",label:"Reverse Reading (Enter 999 for OL)"}
+]
+},
+
+bjt:{
+img:"images/bjt.png",
+pins:["Collector","Base","Emitter"],
+steps:[
+"Set multimeter to Diode Mode.",
+"Identify Base, Collector and Emitter terminals.",
+"Measure Base to Emitter voltage (should be 0.6–0.7V).",
+"Measure Base to Collector voltage (should be 0.6–0.7V).",
+"Measure Collector to Emitter (should be OL).",
+"If two diode drops present transistor is working."
+],
+inputs:[
+{id:"vbe",label:"Base-Emitter Voltage (V)"},
+{id:"vbc",label:"Base-Collector Voltage (V)"},
+{id:"vce",label:"Collector-Emitter Resistance (kΩ)"}
+]
+},
+
+mosfet:{
+img:"images/mosfet.png",
+pins:["Gate","Drain","Source"],
+steps:[
+"Set multimeter to Diode Mode.",
+"Identify Gate, Drain and Source terminals.",
+"Check Gate to Source resistance (should be very high).",
+"Measure Drain to Source diode drop (0.4–0.7V).",
+"Charge Gate using finger touch.",
+"Drain to Source resistance should reduce indicating switching.",
+"Drain-Source resistance should reduce."
+],
+inputs:[
+{id:"body",label:"Body Diode Voltage (V)"},
+{id:"ds",label:"Drain-Source Resistance (Ω)"}
+]
+},
+
+igbt:{
+img:"images/igbt.png",
+pins:["Gate","Collector","Emitter"],
+steps:[
+"Set multimeter to Diode Mode.",
+"Check Gate to Emitter resistance (very high).",
+"Measure Collector to Emitter diode drop.",
+"Proper diode drop indicates working IGBT."
+],
+inputs:[
+{id:"gate",label:"Gate Resistance (MΩ)"},
+{id:"ce",label:"Collector-Emitter Voltage (V)"}
+]
+},
+
+scr:{
+img:"images/scr.png",
+pins:["Anode","Cathode","Gate"],
+steps:[
+"Set multimeter to Resistance Mode.",
+"Measure Anode to Cathode resistance (should be high).",
+"Trigger Gate using resistor from Anode.",
+"Resistance between Anode and Cathode should reduce.",
+"If switching occurs SCR is working."
+],
+inputs:[
+{id:"ak",label:"A-K Resistance before trigger (kΩ)"},
+{id:"cond",label:"A-K Resistance after trigger (Ω)"}
+]
+},
+
+triac:{
+img:"images/triac.png",
+pins:["MT1","MT2","Gate"],
+steps:[
+"Set multimeter to Resistance Mode.",
+"Measure MT1 to MT2 (should be high).",
+"Apply trigger from Gate to MT1.",
+"MT1 to MT2 resistance should reduce.",
+"If switching occurs TRIAC is working."
+],
+inputs:[
+{id:"mt",label:"MT1-MT2 Resistance before trigger (kΩ)"},
+{id:"cond",label:"MT1-MT2 Resistance after trigger (Ω)"}
+]
+},
+
+opamp:{
+img:"images/opamp.png",
+pins:["Pin2","Pin3","Pin6","Pin7"],
+steps:[
+"Set multimeter to Resistance Mode.",
+"Check V+ to V- resistance (should not be zero).",
+"Apply supply ±12V.",
+"Measure output offset voltage (should be small).",
+"If no short circuit IC is working."
+],
+inputs:[
+{id:"supply",label:"Supply Resistance (kΩ)"},
+{id:"offset",label:"Output Offset Voltage (mV)"}
+]
+}
+
+};
+
+
+/* LOAD DEVICE */
+
+function loadDevice(){
+
+let d=document.getElementById("deviceSelect").value;
+
+if(!d) return;
+
+/* PIN CONFIGURATION */
+
+let pinHTML="<h2>Pin Configuration</h2>";
+
+pinHTML+="<b>Pins:</b><br>";
+
+devices[d].pins.forEach(p=>{
+pinHTML+=p+"<br>";
+});
+
+pinHTML+=`<br><img src="${devices[d].img}" width="250">`;
+
+document.getElementById("pinDiv").innerHTML=pinHTML;
+
+
+/* PROCEDURE */
+
+let procHTML="<h2>Multimeter Procedure</h2>";
+
+devices[d].steps.forEach((s,i)=>{
+procHTML+=(i+1)+". "+s+"<br>";
+});
+
+document.getElementById("procedureDiv").innerHTML=procHTML;
+
+
+/* MEASUREMENTS */
+
+let measureHTML="<h2>Enter Measured Values</h2>";
+
+devices[d].inputs.forEach(input=>{
+measureHTML+=`
+<label>${input.label}</label><br>
+<input type="number" id="${input.id}"><br>
+`;
+});
+
+measureHTML+=`
+<br>
+<button onclick="checkDevice()">Check Component Condition</button>
+<div id="result" class="result"></div>
+`;
+
+document.getElementById("measureDiv").innerHTML=measureHTML;
+
+}
+
+
+/* CHECK WORKING CONDITION */
+
+function checkDevice(){
+
+let d=document.getElementById("deviceSelect").value;
+let result=document.getElementById("result");
+
+let values={};
+
+/* Proper input validation */
+for(let i=0;i<devices[d].inputs.length;i++){
+
+let id=devices[d].inputs[i].id;
+let val=parseFloat(document.getElementById(id).value);
+
+if(isNaN(val)){
+alert("Enter all measured values");
+return;   // THIS now correctly stops function
+}
+
+values[id]=val;
+}
+
+/* DEVICE LOGIC */
+
+/* DIode */
+if(d=="diode"){
+
+if(values.vf>=0.5 && values.vf<=0.8 && values.vr>=900){
+result.innerHTML="<span class='good'>Diode Working</span>";
+}
+else{
+result.innerHTML="<span class='bad'>Diode Faulty</span>";
+}
+
+}
+
+/* BJT */
+else if(d=="bjt"){
+
+if(values.vbe>=0.5 && values.vbe<=0.8 &&
+   values.vbc>=0.5 && values.vbc<=0.8 &&
+   values.vce>50){
+result.innerHTML="<span class='good'>BJT Working</span>";
+}
+else{
+result.innerHTML="<span class='bad'>BJT Faulty</span>";
+}
+
+}
+
+/* MOSFET */
+else if(d=="mosfet"){
+
+if(values.body>=0.3 && values.body<=0.8 && values.ds<200){
+result.innerHTML="<span class='good'>MOSFET Working</span>";
+}
+else{
+result.innerHTML="<span class='bad'>MOSFET Faulty</span>";
+}
+
+}
+
+/* IGBT */
+else if(d=="igbt"){
+
+if(values.gate>1 && values.ce>=0.3 && values.ce<=1){
+result.innerHTML="<span class='good'>IGBT Working</span>";
+}
+else{
+result.innerHTML="<span class='bad'>IGBT Faulty</span>";
+}
+
+}
+
+/* SCR */
+else if(d=="scr"){
+
+if(values.ak>100 && values.cond<200){
+result.innerHTML="<span class='good'>SCR Trigger Working</span>";
+}
+else{
+result.innerHTML="<span class='bad'>SCR Faulty</span>";
+}
+
+}
+
+/* TRIAC */
+else if(d=="triac"){
+
+if(values.mt>100 && values.cond<200){
+result.innerHTML="<span class='good'>TRIAC Trigger Working</span>";
+}
+else{
+result.innerHTML="<span class='bad'>TRIAC Faulty</span>";
+}
+
+}
+
+/* OPAMP */
+else if(d=="opamp"){
+
+if(values.supply>1 && values.offset<50){
+result.innerHTML="<span class='good'>Op-Amp Working</span>";
+}
+else{
+result.innerHTML="<span class='bad'>Op-Amp Faulty</span>";
+}
+
+}
+
+}
+</script>
+
+</body>
+</html>
